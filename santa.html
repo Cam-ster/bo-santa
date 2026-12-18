@@ -3,139 +3,126 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#123524">
+  <meta name="theme-color" content="#c8102e">
   <meta name="robots" content="noindex">
   <title>Santa HQ</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 42'><path d='M16 41s13-12.6 13-24A13 13 0 0 0 3 17c0 11.4 13 24 13 24z' fill='%23123524'/><circle cx='16' cy='17' r='5' fill='white'/></svg>">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦌</text></svg>">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="css/style.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body class="santa">
-  <header class="appbar">
-    <h1>Santa HQ</h1>
-    <span class="state-chip" id="stateChip">Connecting…</span>
-    <button class="icon-btn" id="fitBtn" type="button" aria-label="Show every team"><i data-icon="users"></i></button>
-  </header>
-
   <div id="map"></div>
 
+  <header class="topbar">
+    <div class="title">🎅 Santa HQ</div>
+    <div class="chip" id="stateChip">Connecting…</div>
+    <button class="chip" id="fitBtn" type="button" title="Show everyone" aria-label="Show every team">👥</button>
+  </header>
+
   <div class="map-hint hidden" id="mapHint">
-    <span>Tap the map where your bar is</span>
+    <span>📍 Tap the map where your bar is</span>
     <button class="btn small" id="cancelPlace" type="button">Cancel</button>
   </div>
 
   <div class="modal hidden" id="pinModal">
     <form class="sheet" id="pinForm" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
-      <h2 id="pinTitle">Santa and Rudolph only</h2>
+      <h2 id="pinTitle">🦌 Santa & Rudolph only</h2>
       <label class="field">PIN
         <input id="pin" type="password" autocomplete="off" required>
       </label>
       <button class="btn primary wide" type="submit">Enter</button>
-      <p class="note error" id="pinError" role="alert"></p>
+      <p class="small error" id="pinError" role="alert"></p>
     </form>
   </div>
 
   <section class="panel hidden" id="panel">
-    <button class="handle" id="panelToggle" type="button" aria-label="Show or hide the panel"><span></span></button>
+    <button class="handle" id="panelToggle" type="button" aria-label="Show or hide panel"><span></span></button>
 
-    <div class="hero">
-      <div>
-        <p class="kicker" id="gameStatus">&nbsp;</p>
-        <p class="count" id="gameCountdown">&nbsp;</p>
+    <div class="status-box">
+      <div class="grow">
+        <div class="label" id="gameStatus">&nbsp;</div>
+        <div class="big" id="gameCountdown">&nbsp;</div>
       </div>
-      <button class="btn on-dark" id="nextBtn" type="button"><i data-icon="skip"></i>Shrink now</button>
+      <button class="btn primary" id="nextBtn" type="button">⏩ Shrink now</button>
     </div>
 
     <nav class="tabs" role="tablist">
-      <button type="button" role="tab" data-tab="game" class="active">Game</button>
-      <button type="button" role="tab" data-tab="teams">Teams <span class="badge" id="teamsBadge"></span></button>
-      <button type="button" role="tab" data-tab="traps">Traps <span class="badge" id="trapsBadge"></span></button>
+      <button type="button" role="tab" data-tab="game" class="active">🎯 Game</button>
+      <button type="button" role="tab" data-tab="teams">👥 Teams <span class="badge" id="teamsBadge"></span></button>
+      <button type="button" role="tab" data-tab="traps">💣 Traps <span class="badge" id="trapsBadge"></span></button>
     </nav>
 
     <div class="tab" id="tab-game">
-      <section class="step" id="stepBar">
-        <h3><span class="tick" id="barTick"></span>Your bar</h3>
-        <input id="barName" placeholder="Bar name, only you two see this" maxlength="80" aria-label="Bar name">
-        <div class="btn-row">
-          <button class="btn" id="placeBar" type="button"><i data-icon="pin"></i>Pick on map</button>
-          <button class="btn" id="gpsBar" type="button"><i data-icon="locate"></i>Use my GPS</button>
-        </div>
-        <p class="note" id="barStatus"></p>
-      </section>
+      <h3>1. Your bar <span class="tick" id="barTick"></span></h3>
+      <input id="barName" placeholder="Bar name (only you two see this)" maxlength="80" aria-label="Bar name">
+      <div class="btn-row">
+        <button class="btn" id="placeBar" type="button">📍 Pick on map</button>
+        <button class="btn" id="gpsBar" type="button">🛰️ Use my GPS</button>
+      </div>
+      <p class="small" id="barStatus"></p>
 
-      <section class="step" id="stepCircles">
-        <h3><span class="tick" id="circlesTick"></span>Circles</h3>
-        <div class="grid">
-          <label class="field">First circle at<input type="time" id="firstCircle"></label>
-          <label class="field">Shrink every (mins)<input type="number" id="intervalMins" min="1" max="120" inputmode="numeric"></label>
-          <label class="field">First radius (m)<input type="number" id="startRadius" min="200" max="5000" step="50" inputmode="numeric"></label>
-          <label class="field">Each circle (% of last)<input type="number" id="shrinkPercent" min="20" max="90" inputmode="numeric"></label>
-          <label class="field">Smallest radius (m)<input type="number" id="minRadius" min="50" max="1000" step="10" inputmode="numeric"></label>
-        </div>
-        <ol class="plan" id="plan"></ol>
-        <p class="note" id="preview"></p>
-        <div class="btn-row">
-          <button class="btn" id="previewBtn" type="button"><i data-icon="reroll"></i>Preview</button>
-          <button class="btn primary" id="armBtn" type="button"><i data-icon="flag"></i>Start game</button>
-        </div>
-      </section>
+      <h3>2. Circles <span class="tick" id="circlesTick"></span></h3>
+      <div class="grid" id="stepCircles">
+        <label class="field">First circle at<input type="time" id="firstCircle"></label>
+        <label class="field">Shrink every (mins)<input type="number" id="intervalMins" min="1" max="120" inputmode="numeric"></label>
+        <label class="field">First radius (m)<input type="number" id="startRadius" min="200" max="5000" step="50" inputmode="numeric"></label>
+        <label class="field">Next circle (% of last)<input type="number" id="shrinkPercent" min="20" max="90" inputmode="numeric"></label>
+        <label class="field">Smallest radius (m)<input type="number" id="minRadius" min="50" max="1000" step="10" inputmode="numeric"></label>
+      </div>
+      <ol class="plan" id="plan"></ol>
+      <p class="small" id="preview"></p>
+      <div class="btn-row">
+        <button class="btn" id="previewBtn" type="button">🎲 Preview / reroll</button>
+        <button class="btn primary" id="armBtn" type="button">🚀 Start game</button>
+      </div>
 
-      <section class="step">
-        <h3>During the game</h3>
-        <label class="toggle"><input type="checkbox" id="awake"><span>Keep this screen on</span></label>
-        <p class="note">Circles go out on their own, but only while one of your phones has this page open. If a shrink is due while neither does, it goes out as soon as one of you opens it.</p>
-        <label class="field" for="msgText">Message to every team</label>
-        <div class="input-row">
-          <input id="msgText" placeholder="Photo clue is in the group chat" maxlength="200">
-          <button class="btn" id="msgSend" type="button"><i data-icon="send"></i>Send</button>
-        </div>
-        <button class="btn ghost" id="msgClear" type="button">Clear message</button>
-      </section>
+      <h3>3. During the game</h3>
+      <label class="toggle"><input type="checkbox" id="showBars" checked> 🍺 Show bars on teams' maps</label>
+      <label class="toggle"><input type="checkbox" id="awake"> ☀️ Keep screen on</label>
+      <p class="small">Circles go out on their own, but only while Santa's or Rudolph's phone has this page open.
+        If a shrink is due while neither of you has it open, it goes out as soon as one of you opens it.</p>
 
-      <section class="step">
-        <h3>End of the game</h3>
-        <p class="note">Shows every team your bar and the traps, with a check that the traps match their seal.</p>
-        <button class="btn dark" id="endBtn" type="button"><i data-icon="eye"></i>End game and reveal</button>
-      </section>
+      <h3>Message to all teams</h3>
+      <div class="btn-row">
+        <input id="msgText" placeholder="e.g. Photo clue is in the group chat!" maxlength="200" aria-label="Message to all teams">
+        <button class="btn" id="msgSend" type="button">📣 Send</button>
+      </div>
+      <button class="btn ghost" id="msgClear" type="button">Clear message</button>
 
-      <section class="step">
-        <h3 class="danger-title">Reset</h3>
-        <button class="btn danger" id="resetBtn" type="button"><i data-icon="trash"></i>Reset game</button>
-        <p class="note" id="resetNote"></p>
-      </section>
+      <h3>4. End of the game</h3>
+      <button class="btn dark" id="endBtn" type="button">🏁 End game and reveal</button>
+      <p class="small">Shows every team your bar and the traps, with a tick to prove the traps weren't changed.</p>
+
+      <h3 class="danger-title">Danger zone</h3>
+      <button class="btn danger" id="resetBtn" type="button">🗑️ Reset game</button>
+      <p class="small" id="resetNote"></p>
     </div>
 
     <div class="tab hidden" id="tab-teams">
-      <div class="input-row">
+      <div class="btn-row">
         <input id="newTeam" placeholder="Team name" maxlength="40" aria-label="Team name">
-        <button class="btn" id="addTeam" type="button"><i data-icon="plus"></i>Add</button>
+        <button class="btn" id="addTeam" type="button">➕ Add</button>
       </div>
       <ul class="list" id="teamsList"></ul>
-      <div class="share">
-        <span class="note">Link for teams</span>
-        <a id="teamLink" target="_blank" rel="noopener"></a>
-        <button class="btn small" id="copyLink" type="button"><i data-icon="copy"></i>Copy</button>
-      </div>
+      <p class="small">Link for teams: <a id="teamLink" target="_blank" rel="noopener"></a>
+        <button class="btn ghost" id="copyLink" type="button">📋 Copy</button></p>
     </div>
 
     <div class="tab hidden" id="tab-traps">
       <div class="seal-card hidden" id="sealCard"></div>
-      <p class="note" id="trapsIntro"></p>
+      <p class="small" id="trapsIntro"></p>
       <ol class="slots" id="slots"></ol>
       <div id="trapPicker">
-        <label class="search"><i data-icon="search"></i><input id="trapQuery" type="search" placeholder="Search bars" autocomplete="off" aria-label="Search bars"></label>
+        <label class="search">🔍<input id="trapQuery" type="search" placeholder="Search bars" autocomplete="off" aria-label="Search bars"></label>
         <ul class="results" id="trapResults"></ul>
-        <p class="note">Or tap a bar on the map and choose <b>Add as trap</b>.</p>
-        <button class="btn primary wide" id="sealBtn" type="button"><i data-icon="lock"></i><span id="sealLabel">Seal traps</span></button>
+        <p class="small">Or tap a bar on the map and choose <b>💣 Add as trap</b>.</p>
+        <button class="btn primary wide" id="sealBtn" type="button">🔒 <span id="sealLabel">Seal traps</span></button>
       </div>
 
-      <h3>Notes</h3>
+      <h3>📝 Notes</h3>
       <textarea id="notes" rows="5" placeholder="Anything else you two need to remember"></textarea>
-      <p class="note" id="notesStatus">Only you two can see this. You can edit it any time.</p>
+      <p class="small" id="notesStatus">Only Santa and Rudolph can see this. You can edit it any time.</p>
     </div>
   </section>
 

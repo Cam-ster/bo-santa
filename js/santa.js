@@ -3,7 +3,7 @@ import {
   TEAM_COLOURS,
 } from "./ui.js";
 import { isConfigured, connect, now, asList, ref, onValue, get, set, update } from "./firebase.js";
-import { makeMap, drawCircles, drawBars, circleBounds, pinIcon, trackOverlay, COLOURS } from "./map.js";
+import { makeMap, drawCircles, barsLayer, circleBounds, pinIcon, trackOverlay, COLOURS } from "./map.js";
 import { generateSchedule, radiiFor, distance } from "./geo.js";
 import { seal, sealCode } from "./seal.js";
 import { loadBars } from "./bars.js";
@@ -63,12 +63,12 @@ function askForPin(db, uid, isAdmin) {
 }
 
 function run(map, db, bars) {
-  const barsLayer = L.layerGroup().addTo(map);
   const circlesLayer = L.layerGroup().addTo(map);
   const plannedLayer = L.layerGroup().addTo(map);
   const trapLayer = L.layerGroup().addTo(map);
   const teamLayer = L.layerGroup().addTo(map);
-  const fit = trackOverlay(map, $("#panel"));
+  const fit = trackOverlay(map, $("#panel"), [$(".topbar")]);
+  const drawBars = barsLayer(map, barPopup);
   let barMarker = null;
 
   let game = {};
@@ -145,7 +145,7 @@ function run(map, db, bars) {
     $("#placeBar").disabled = armed();
     $("#gpsBar").disabled = armed();
     $("#endBtn").disabled = !armed() || ended();
-    $("#endBtn").lastChild.textContent = ended() ? `Ended at ${fmtTime(game.reveal.at)}` : "End game and reveal";
+    $("#endBtn").textContent = ended() ? `🏁 Ended at ${fmtTime(game.reveal.at)}` : "🏁 End game and reveal";
     $("#resetNote").textContent = sealed() && !ended()
       ? "Clears circles, the message and team locations, and unlocks your bar. Keeps teams. The traps stay sealed until a game ends."
       : "Clears circles, the message and team locations. Keeps teams and your trap list.";
@@ -162,7 +162,8 @@ function run(map, db, bars) {
     } else if (!armed() && preview && preview.key === settingsKey()) {
       preview.schedule.forEach((c) => dashed(c, 2).addTo(plannedLayer));
     }
-    drawBars(barsLayer, bars, live(), barPopup);
+    drawBars(bars, live());
+    $("#showBars").checked = game.showBars !== false;
     renderTrapPins();
 
     if (document.activeElement !== $("#notes")) $("#notes").value = secret.notes || "";
@@ -450,6 +451,12 @@ function run(map, db, bars) {
     }
   });
 
+  $("#showBars").addEventListener("change", (e) =>
+    set(ref(db, "game/showBars"), e.target.checked).then(() =>
+      toast(e.target.checked ? "🍺 Bars are on every team's map" : "Bars hidden from every team's map")
+    )
+  );
+
   $("#awake").addEventListener("change", async (e) => {
     const ok = await setKeepAwake(e.target.checked);
     if (e.target.checked && !ok) toast("This browser can't keep the screen on. Set auto-lock to Never instead.", 6000);
@@ -522,7 +529,7 @@ function run(map, db, bars) {
     trapLayer.clearLayers();
     for (const t of trapList()) {
       L.marker([t.lat, t.lng], { icon: pinIcon("trap", "Trap") })
-        .bindTooltip(escapeHtml(t.name), { className: "pin-tip", direction: "top", offset: [0, -30] })
+        .bindTooltip(escapeHtml(t.name), { className: "pin-tip", direction: "top", offset: [0, -12] })
         .addTo(trapLayer);
     }
   }
@@ -734,4 +741,8 @@ function run(map, db, bars) {
     })
   );
   $("#panelToggle").addEventListener("click", () => $("#panel").classList.toggle("collapsed"));
+  // A collapsed panel shows only its top (the countdown and Shrink now), so scroll back up when it collapses.
+  new MutationObserver(() => {
+    if ($("#panel").classList.contains("collapsed")) $("#panel").scrollTop = 0;
+  }).observe($("#panel"), { attributes: true, attributeFilter: ["class"] });
 }

@@ -2,7 +2,7 @@
 
 A small web app for **Où est le Stulét?**, the annual Christmas pub hunt in Belfast.
 
-- **Teams** (`/`) see a map with the live circle shaded around it, every pub and bar (bold inside the circle, faded outside), a countdown to the next shrink, Santa's messages and their own blue dot. While someone on the team has the page open, it sends the team's location to Santa.
+- **Teams** (`/`) see a map with the live circle, every pub and bar (bold inside the circle, faded outside, 🍺 with names when zoomed in), a countdown to the next shrink, Santa's messages and their own blue dot. While someone on the team has the page open, it sends the team's location to Santa.
 - **Santa & Rudolph** (`/santa.html`, PIN protected) pick their bar by tapping it on the map, generate a set of shrinking circles, seal the booby-trap bars and see every team on the map. They can message every team and, at the end, reveal the bar and the traps.
 
 The circles are placed at random, so the bar is never at the centre. Each circle contains the bar and sits wholly inside the previous one. Only the circles are published. The bar, the upcoming circles, the traps and team locations are locked down by the database rules, so a curious team can't dig them out of the browser.
@@ -42,21 +42,22 @@ Open the Santa page on one phone and the team page on another. Add a test team, 
 **At Boundary (before 7:30pm)**
 1. Santa and Rudolph open Santa HQ and enter the PIN.
 2. After the draw, add the teams under **Teams** and share the team link in the group chat.
-3. Under **Traps**, search for the 5 booby-trap bars (or tap them on the map and choose **Add as trap**), then **Seal 5 traps**. After this nobody can change them until the game ends.
+3. Under **Traps**, search for the 5 booby-trap bars (or tap them on the map and choose **💣 Add as trap**), then **🔒 Seal 5 traps**. After this nobody can change them until the game ends.
 4. Each team: one person opens the link, picks their team and allows location.
 
 **At the bar**
-1. **Game > Your bar**: tap your bar on the map and choose **Our bar**. If it isn't on the map, use **Use my GPS** or **Pick on map**, then drag the red pin to adjust.
+1. **Game > Your bar**: tap your bar on the map and choose **🎅 Our bar**. If it isn't on the map, use **🛰️ Use my GPS** or **📍 Pick on map**, then drag 🎅 to adjust.
 2. Check the circle settings. The plan underneath shows when each circle goes out and how big it is. The defaults are a first circle at 20:00, a 1,200 m radius, each circle 65% of the last, a smallest circle of 150 m, and a shrink every 30 minutes.
-3. Optionally tap **Preview** until the dashed gold circles look fair, then **Start game**. Your bar is sealed at this point.
+3. Optionally tap **🎲 Preview / reroll** until the purple dashed circles look fair, then **🚀 Start game**. Your bar is sealed at this point.
 
 **During the game**
-- Circles go out automatically, **but only while Santa's or Rudolph's phone has Santa HQ open**. If a shrink is due while neither of you has it open, it goes out as soon as one of you opens the page. Tick **Keep this screen on**, or check in every half hour.
-- **Shrink now** sends the next circle early and restarts the timer.
-- **Message to every team** puts a gold banner on every team's screen.
+- Circles go out automatically, **but only while Santa's or Rudolph's phone has Santa HQ open**. If a shrink is due while neither of you has it open, it goes out as soon as one of you opens the page. Tick **Keep screen on**, or check in every half hour.
+- **⏩ Shrink now** sends the next circle early and restarts the timer.
+- **Message to all teams** puts a yellow banner on every team's screen.
+- **🍺 Show bars on teams' maps** turns the bars on or off on every team's phone. Santa HQ always shows them.
 - Teams show as coloured dots with "x min ago". Dots fade after 15 minutes without an update.
 
-**At the end**: **End game and reveal** shows every team your bar and the traps, each checked against its seal.
+**At the end**: **🏁 End game and reveal** shows every team your bar and the traps, each checked against its seal.
 
 **Next year**: **Reset game** clears circles, locations and messages and unlocks the traps for a new list. It keeps the teams. A reset before the game has ended keeps the traps sealed.
 

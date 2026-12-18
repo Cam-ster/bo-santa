@@ -1,6 +1,6 @@
 import { $, escapeHtml, fmtCountdown, fmtTime, fmtAgo, plural, toast, showSetupNotice, drawIcons, icon } from "./ui.js";
 import { isConfigured, connect, now, asList, ref, onValue, set, serverTimestamp } from "./firebase.js";
-import { makeMap, drawCircles, drawBars, circleBounds, pinIcon, meIcon, trackOverlay } from "./map.js";
+import { makeMap, drawCircles, barsLayer, circleBounds, pinIcon, meIcon, trackOverlay } from "./map.js";
 import { placesInside } from "./geo.js";
 import { openSeal, sealCode } from "./seal.js";
 import { loadBars } from "./bars.js";
@@ -25,10 +25,10 @@ if (!isConfigured()) {
 
 async function main() {
   const map = makeMap("map");
-  const barsLayer = L.layerGroup().addTo(map);
   const circlesLayer = L.layerGroup().addTo(map);
   const revealLayer = L.layerGroup().addTo(map);
-  const fit = trackOverlay(map, $("#card"), $("#msg"));
+  const fit = trackOverlay(map, $("#card"), [$(".topbar"), $("#msg")]);
+  const drawBars = barsLayer(map, barPopup);
   const [{ db, uid }, bars] = await Promise.all([connect(), loadBars()]);
 
   let game = {};
@@ -48,6 +48,7 @@ async function main() {
   const round = () => game.state?.round ?? -1;
   const live = () => circles()[round()] ?? null;
   const ended = () => Boolean(game.reveal);
+  const showBars = () => game.showBars !== false;
 
   onValue(ref(db, "game"), (snap) => {
     game = snap.val() || {};
@@ -63,14 +64,15 @@ async function main() {
 
   // ---- Circles and bars ----
 
-  const barPopup = (b, inside) =>
-    `<strong>${escapeHtml(b.name)}</strong><span>${live() ? (inside ? "Inside the circle" : "Outside the circle") : "Pub"}</span>`;
+  function barPopup(b, inside) {
+    return `<strong>${escapeHtml(b.name)}</strong><span>${live() ? (inside ? "Inside the circle" : "Outside the circle") : "🍺"}</span>`;
+  }
 
   function renderCircles() {
     const cs = circles();
     const r = round();
     drawCircles(circlesLayer, cs, r);
-    drawBars(barsLayer, bars, live(), barPopup);
+    drawBars(showBars() ? bars : [], live());
     const seen = Number(localStorage.getItem("seenRound") ?? -1);
     if (r < 0) {
       localStorage.setItem("seenRound", "-1");
@@ -100,7 +102,7 @@ async function main() {
     const m = game.message;
     $("#msg").classList.toggle("hidden", !m?.text);
     if (!m?.text) return;
-    $("#msgFrom").textContent = `From Santa · ${fmtTime(m.at)}`;
+    $("#msgFrom").textContent = fmtTime(m.at);
     $("#msgText").textContent = m.text;
   }
 
@@ -146,7 +148,7 @@ async function main() {
 
     const c = live();
     const inside = placesInside(bars, c).length;
-    $("#barsFact").classList.toggle("hidden", !c || done || !bars.length);
+    $("#barsFact").classList.toggle("hidden", !c || done || !bars.length || !showBars());
     $("#barsText").innerHTML = `<b>${inside}</b> ${inside === 1 ? "bar" : "bars"} in the circle`;
 
     const traps = game.traps;
@@ -187,7 +189,7 @@ async function main() {
         : `<p class="verify bad">${icon("alert")}Doesn't match the ${what} sealed earlier. Ask Santa.</p>`;
 
     $("#reveal").innerHTML = `
-      <h2>Santa was at ${escapeHtml(bar?.name || "the bar on the map")}</h2>
+      <h2>🎅 Santa was at ${escapeHtml(bar?.name || "the bar on the map")}</h2>
       ${game.barSeal ? check(barOk, "bar", game.barSeal) : ""}
       ${trapList.length ? `
         <h3>The traps</h3>
@@ -233,7 +235,7 @@ async function main() {
       ? entries
           .map(
             ([id, t]) => `<button type="button" class="team-option ${id === selected ? "selected" : ""}" data-id="${escapeHtml(id)}" aria-pressed="${id === selected}">
-              <span class="dot" style="background:${escapeHtml(t.colour)}"></span>${escapeHtml(t.name)}${icon("check", "tick")}</button>`
+              <span class="dot" style="background:${escapeHtml(t.colour)}"></span>${escapeHtml(t.name)}${icon("tick", "tick")}</button>`
           )
           .join("")
       : `<p class="note">Santa hasn't added the teams yet. This list fills in by itself.</p>`;
