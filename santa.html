@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#c8102e">
+  <meta name="robots" content="noindex">
+  <title>Santa HQ</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦌</text></svg>">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body class="santa">
+  <div id="map"></div>
+
+  <header class="topbar">
+    <div class="title">🎅 Santa HQ</div>
+    <div class="chip" id="stateChip">Connecting…</div>
+    <button class="chip" id="fitBtn" type="button" title="Show everyone">👥</button>
+  </header>
+
+  <div class="modal hidden" id="pinModal">
+    <form class="sheet" id="pinForm">
+      <h2>🦌 Santa & Rudolph only</h2>
+      <label class="field">PIN
+        <input id="pin" type="password" inputmode="text" autocomplete="off" required>
+      </label>
+      <button class="btn primary wide" type="submit">Enter</button>
+      <p class="small error" id="pinError"></p>
+    </form>
+  </div>
+
+  <section class="panel hidden" id="panel">
+    <button class="handle" id="panelToggle" type="button" aria-label="Show or hide panel"><span></span></button>
+    <nav class="tabs">
+      <button type="button" data-tab="game" class="active">Game</button>
+      <button type="button" data-tab="teams">Teams</button>
+      <button type="button" data-tab="notes">💣 Traps</button>
+    </nav>
+
+    <div class="tab" id="tab-game">
+      <div class="status-box">
+        <div class="label" id="gameStatus"></div>
+        <div class="big" id="gameCountdown"></div>
+      </div>
+
+      <h3>1. Your bar</h3>
+      <input id="barName" placeholder="Bar name (only you two see this)" maxlength="80">
+      <div class="btn-row">
+        <button class="btn" id="placeBar" type="button">📍 Tap map to place</button>
+        <button class="btn" id="gpsBar" type="button">🛰️ Use my GPS</button>
+      </div>
+      <p class="small" id="barStatus"></p>
+
+      <h3>2. Circles</h3>
+      <div class="grid">
+        <label class="field">First circle at<input type="time" id="firstCircle"></label>
+        <label class="field">Shrink every (mins)<input type="number" id="intervalMins" min="5" max="120"></label>
+        <label class="field">First radius (m)<input type="number" id="startRadius" min="200" max="5000" step="50"></label>
+        <label class="field">Next circle (% of last)<input type="number" id="shrinkPercent" min="20" max="90"></label>
+        <label class="field">Smallest radius (m)<input type="number" id="minRadius" min="50" max="1000" step="10"></label>
+      </div>
+      <p class="small" id="preview"></p>
+      <div class="btn-row">
+        <button class="btn" id="previewBtn" type="button">🎲 Preview / reroll</button>
+        <button class="btn primary" id="armBtn" type="button">🚀 Arm game</button>
+      </div>
+
+      <h3>3. During the game</h3>
+      <div class="btn-row">
+        <button class="btn" id="nextBtn" type="button">⏩ Shrink now</button>
+        <label class="toggle"><input type="checkbox" id="awake"> Keep screen on</label>
+      </div>
+      <p class="small">Circles go out on their own, but only while Santa's or Rudolph's phone has this page open.
+        If a shrink is due while neither of you has it open, it goes out as soon as one of you opens it.</p>
+
+      <h3>Message to all teams</h3>
+      <div class="btn-row">
+        <input id="msgText" placeholder="e.g. Photo clue is in the group chat!" maxlength="200">
+        <button class="btn" id="msgSend" type="button">Send</button>
+      </div>
+      <button class="btn ghost" id="msgClear" type="button">Clear message</button>
+
+      <h3 class="danger-title">Danger zone</h3>
+      <button class="btn danger" id="resetBtn" type="button">Reset game</button>
+      <p class="small">Clears circles, the message and team locations. Keeps teams, your bar and traps.</p>
+    </div>
+
+    <div class="tab hidden" id="tab-teams">
+      <div class="btn-row">
+        <input id="newTeam" placeholder="Team name" maxlength="40">
+        <button class="btn" id="addTeam" type="button">Add</button>
+      </div>
+      <ul class="list" id="teamsList"></ul>
+      <p class="small">Link for teams: <a id="teamLink" target="_blank"></a>
+        <button class="btn ghost" id="copyLink" type="button">Copy</button></p>
+    </div>
+
+    <div class="tab hidden" id="tab-notes">
+      <h3>💣 Booby-trap bars</h3>
+      <textarea id="notes" rows="8" placeholder="One bar per line"></textarea>
+      <p class="small" id="notesStatus">Only Santa and Rudolph can see this.</p>
+    </div>
+  </section>
+
+  <script type="module" src="js/santa.js"></script>
+</body>
+</html>
