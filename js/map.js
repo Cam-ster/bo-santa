@@ -11,7 +11,7 @@ export const COLOURS = {
   planned: "#7c3aed",
 };
 
-const CLOSE_ZOOM = 16; // from this zoom in, bars show as 🍺 with their names
+const CLOSE_ZOOM = 16; // from this zoom in, bars show their names
 
 export function makeMap(el) {
   // A canvas renderer with a 10px tap tolerance, so small bar dots are easy to hit with a thumb.
@@ -68,8 +68,8 @@ export function circleBounds(c) {
   return L.latLng(c.lat, c.lng).toBounds(c.r * 2);
 }
 
-// Bars on the map: small dots from a distance, 🍺 with names close up. Bars inside the live circle are
-// bold, the rest faded. popup(bar, inside) returns the HTML shown when a bar is tapped.
+// Bars on the map as small dots, with names when zoomed in. Bars inside the live circle are bold, the
+// rest faded. popup(bar, inside) returns the HTML shown when a bar is tapped.
 // Returns draw(bars, circle); pass an empty list to hide them.
 export function barsLayer(map, popup) {
   const group = L.layerGroup().addTo(map);
@@ -82,18 +82,16 @@ export function barsLayer(map, popup) {
     close = map.getZoom() >= CLOSE_ZOOM;
     for (const b of bars) {
       const inside = circle ? isInside(b, circle) : true;
-      const marker = close
-        ? L.marker([b.lat, b.lng], { icon: emojiIcon("🍺", 22), opacity: inside ? 1 : 0.4, keyboard: false })
-        : L.circleMarker([b.lat, b.lng], {
-            radius: inside ? 5 : 3.5,
-            color: "#fff",
-            weight: 1.5,
-            fillColor: inside ? COLOURS.barIn : COLOURS.barOut,
-            fillOpacity: inside ? 0.95 : 0.7,
-          });
+      const marker = L.circleMarker([b.lat, b.lng], {
+        radius: inside ? (close ? 6 : 5) : 3.5,
+        color: "#fff",
+        weight: 1.5,
+        fillColor: inside ? COLOURS.barIn : COLOURS.barOut,
+        fillOpacity: inside ? 0.95 : 0.7,
+      });
       if (close) {
         marker.bindTooltip(escapeHtml(b.name), {
-          permanent: true, direction: "right", offset: [10, 0], className: `bar-tip${inside ? "" : " out"}`,
+          permanent: true, direction: "right", offset: [7, 0], className: `bar-tip${inside ? "" : " out"}`,
         });
       }
       marker.bindPopup(() => popup(b, inside), { closeButton: false, className: "bar-pop" }).addTo(group);

@@ -3,11 +3,11 @@
 A small web app for **Où est le Stulét?**, the annual Christmas pub hunt in Belfast.
 
 - **Teams** (`/`) see a map with the live circle, every pub and bar (bold inside the circle, faded outside, 🍺 with names when zoomed in), a countdown to the next shrink, Santa's messages and their own blue dot. While someone on the team has the page open, it sends the team's location to Santa.
-- **Santa & Rudolph** (`/santa.html`, PIN protected) pick their bar by tapping it on the map, generate a set of shrinking circles, seal the booby-trap bars and see every team on the map. They can message every team and, at the end, reveal the bar and the traps.
+- **Santa & Rudolph** (`/santa.html`, PIN protected) pick their bar by tapping it on the map, generate a set of shrinking circles, seal the booby-trap bars and see every team on the map. They can message every team and, at the end, reveal the bar. The traps are for Santa and Rudolph only: teams never see them, not even at the end.
 
 The circles are placed at random, so the bar is never at the centre. Each circle contains the bar and sits wholly inside the previous one. Only the circles are published. The bar, the upcoming circles, the traps and team locations are locked down by the database rules, so a curious team can't dig them out of the browser.
 
-**No cheating, Santa included.** Once the traps are sealed, the database refuses any change to them until the game ends, and the bar can't move while a game is running. Teams see a seal code (a fingerprint of the trap list) as soon as the traps are sealed. When Santa ends the game, every team's phone checks the revealed list and bar against their seals and shows a green tick, or a warning if anything was changed.
+**No cheating, Santa included.** Once the traps are sealed, the database refuses any change to them until the game ends, and the bar can't move while a game is running. The bar is sealed when the game starts: teams' phones store a fingerprint of it, and when Santa ends the game each phone checks the revealed bar against it and shows a green tick, or a warning if it was changed.
 
 It's plain HTML and JavaScript with no build step. It uses Leaflet and OpenStreetMap for the map and Firebase Realtime Database for live updates, all on free tiers.
 
@@ -57,7 +57,7 @@ Open the Santa page on one phone and the team page on another. Add a test team, 
 - **🍺 Show bars on teams' maps** turns the bars on or off on every team's phone. Santa HQ always shows them.
 - Teams show as coloured dots with "x min ago". Dots fade after 15 minutes without an update.
 
-**At the end**: **🏁 End game and reveal** shows every team your bar and the traps, each checked against its seal.
+**At the end**: **🏁 End game and reveal** shows every team your bar, checked against its seal. The traps stay hidden.
 
 **Next year**: **Reset game** clears circles, locations and messages and unlocks the traps for a new list. It keeps the teams. A reset before the game has ended keeps the traps sealed.
 
@@ -66,7 +66,7 @@ Open the Santa page on one phone and the team page on another. Add a test team, 
 - **Location only updates while the team page is open.** Phones stop web pages using GPS once the screen locks. Each time a team opens the app, Santa gets a fresh position. As a backup, teams can share WhatsApp Live Location with Santa.
 - Automatic shrinks need a Santa phone with the page open (see above). There's no server, which keeps it free.
 - Location over 4G inside a pub can be out by 50 m or more.
-- Whoever owns the Firebase project can still edit the data from the Firebase console. The seal codes are what catch that: a changed trap list or bar won't match the code teams saw earlier.
+- Whoever owns the Firebase project can still edit the data from the Firebase console. The bar seal catches a changed bar, because it won't match the fingerprint teams saw. Nothing catches the owner editing the traps in the console, since teams never see them.
 - The bar list comes from OpenStreetMap, so a pub that isn't mapped won't show. Run `npm run bars` to refresh it.
 
 ## Local development

@@ -5,7 +5,7 @@ import {
 import { isConfigured, connect, now, asList, ref, onValue, get, set, update } from "./firebase.js";
 import { makeMap, drawCircles, barsLayer, circleBounds, pinIcon, trackOverlay, COLOURS } from "./map.js";
 import { generateSchedule, radiiFor, distance } from "./geo.js";
-import { seal, sealCode } from "./seal.js";
+import { seal } from "./seal.js";
 import { loadBars } from "./bars.js";
 import { DEFAULTS, TRAP_COUNT } from "./config.js";
 
@@ -162,7 +162,9 @@ function run(map, db, bars) {
     } else if (!armed() && preview && preview.key === settingsKey()) {
       preview.schedule.forEach((c) => dashed(c, 2).addTo(plannedLayer));
     }
-    drawBars(bars, live());
+    // A trap or your own bar shows only its 💣 or 🎅, not a dot as well.
+    const marked = new Set(trapList().map((t) => t.id));
+    drawBars(bars.filter((b) => !marked.has(b.id) && !(secret.bar && distance(b, secret.bar) < 5)), live());
     $("#showBars").checked = game.showBars !== false;
     renderTrapPins();
 
@@ -490,7 +492,6 @@ function run(map, db, bars) {
         "game/reveal": {
           at: now(),
           bar: secret.barSeal || JSON.stringify({ bar: secret.bar, name: secret.barName || "" }),
-          traps: secret.traps?.payload || null,
         },
         "game/state/nextAt": null,
       });
@@ -541,15 +542,12 @@ function run(map, db, bars) {
 
     $("#trapsBadge").innerHTML = locked ? icon("lock") : `${list.length}/${TRAP_COUNT}`;
     $("#trapsIntro").classList.toggle("hidden", locked);
-    $("#trapsIntro").textContent = `Pick ${TRAP_COUNT} bars. Once you seal them, nobody can change them until the game ends, you included. Teams see a seal code now, and at the end their phones check the list against it.`;
+    $("#trapsIntro").textContent = `Pick ${TRAP_COUNT} bars. Once you seal them, nobody can change them until the game ends, you included. Only you two ever see them.`;
 
     $("#sealCard").classList.toggle("hidden", !locked);
     if (locked) {
-      const code = sealCode(game.traps?.hash);
       $("#sealCard").innerHTML = `${icon("lock")}<div><strong>Sealed at ${fmtTime(t.sealedAt)}</strong><span>${
-        ended()
-          ? "Revealed to every team. Reset the game to pick new traps."
-          : `Seal code ${escapeHtml(code)}. Unlocks when you end the game.`
+        ended() ? "The game is over. Reset it to pick new traps." : "Nobody can change them until you end the game. Teams can't see them."
       }</span></div>`;
     }
 
@@ -613,15 +611,9 @@ function run(map, db, bars) {
       ok: "Seal traps",
     });
     if (!ok) return;
-    const s = await seal({ traps: list.map(({ name, lat, lng }) => ({ name, lat, lng })) });
-    const at = now();
     try {
-      await update(ref(db), {
-        "secret/traps/sealedAt": at,
-        "secret/traps/payload": s.payload,
-        "game/traps": { hash: s.hash, sealedAt: at, count: list.length },
-      });
-      toast(`Sealed. Seal code ${sealCode(s.hash)}`, 5000);
+      await set(ref(db, "secret/traps/sealedAt"), now());
+      toast("🔒 Traps sealed", 4000);
     } catch (err) {
       toast(`Couldn't seal: ${err.message}`, 6000);
     }

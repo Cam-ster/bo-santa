@@ -1,7 +1,7 @@
-import { $, escapeHtml, fmtCountdown, fmtTime, fmtAgo, plural, toast, showSetupNotice, drawIcons, icon } from "./ui.js";
+import { $, escapeHtml, fmtCountdown, fmtTime, fmtAgo, toast, showSetupNotice, drawIcons, icon } from "./ui.js";
 import { isConfigured, connect, now, asList, ref, onValue, set, serverTimestamp } from "./firebase.js";
 import { makeMap, drawCircles, barsLayer, circleBounds, pinIcon, meIcon, trackOverlay } from "./map.js";
-import { placesInside } from "./geo.js";
+import { placesInside, distance } from "./geo.js";
 import { openSeal, sealCode } from "./seal.js";
 import { loadBars } from "./bars.js";
 import { GAME_TITLE, MAP_CENTRE, MAP_ZOOM } from "./config.js";
@@ -42,6 +42,7 @@ async function main() {
   let locError = null;
   let watchId = null;
   let revealKey = null;
+  let revealedBar = null; // once the game ends, Santa's bar shows as 🎅 instead of a dot
 
   const teams = () => game.teams || {};
   const circles = () => asList(game.circles);
@@ -64,6 +65,11 @@ async function main() {
 
   // ---- Circles and bars ----
 
+  function visibleBars() {
+    if (!showBars()) return [];
+    return revealedBar ? bars.filter((b) => distance(b, revealedBar) >= 5) : bars;
+  }
+
   function barPopup(b, inside) {
     return `<strong>${escapeHtml(b.name)}</strong><span>${live() ? (inside ? "Inside the circle" : "Outside the circle") : "🍺"}</span>`;
   }
@@ -72,7 +78,7 @@ async function main() {
     const cs = circles();
     const r = round();
     drawCircles(circlesLayer, cs, r);
-    drawBars(showBars() ? bars : [], live());
+    drawBars(visibleBars(), live());
     const seen = Number(localStorage.getItem("seenRound") ?? -1);
     if (r < 0) {
       localStorage.setItem("seenRound", "-1");
@@ -151,9 +157,6 @@ async function main() {
     $("#barsFact").classList.toggle("hidden", !c || done || !bars.length || !showBars());
     $("#barsText").innerHTML = `<b>${inside}</b> ${inside === 1 ? "bar" : "bars"} in the circle`;
 
-    const traps = game.traps;
-    $("#trapsFact").classList.toggle("hidden", !traps || done);
-    if (traps) $("#trapsText").textContent = `${plural(traps.count, "trap")} sealed ${fmtTime(traps.sealedAt)} · ${sealCode(traps.hash)}`;
 
     let led = "off";
     let text;
@@ -170,19 +173,16 @@ async function main() {
 
   async function renderReveal() {
     const rv = game.reveal;
-    const key = rv ? JSON.stringify([rv, game.traps, game.barSeal]) : null;
+    const key = rv ? JSON.stringify([rv, game.barSeal]) : null;
     if (key === revealKey) return;
     revealKey = key;
     revealLayer.clearLayers();
     $("#reveal").classList.toggle("hidden", !rv);
-    if (!rv) return;
+    revealedBar = null;
+    if (!rv) return drawBars(visibleBars(), live());
 
     const bar = (await openSeal(rv.bar, game.barSeal?.hash)) ?? parse(rv.bar);
     const barOk = Boolean(game.barSeal && (await openSeal(rv.bar, game.barSeal.hash)));
-    const trapsData = rv.traps ? (await openSeal(rv.traps, game.traps?.hash)) ?? parse(rv.traps) : null;
-    const trapsOk = Boolean(rv.traps && game.traps && (await openSeal(rv.traps, game.traps.hash)));
-    const trapList = trapsData?.traps ?? [];
-
     const check = (ok, what, seal) =>
       ok
         ? `<p class="verify ok">${icon("check")}Matches the ${what} sealed at ${fmtTime(seal.sealedAt ?? seal.at)} · ${sealCode(seal.hash)}</p>`
@@ -190,23 +190,16 @@ async function main() {
 
     $("#reveal").innerHTML = `
       <h2>🎅 Santa was at ${escapeHtml(bar?.name || "the bar on the map")}</h2>
-      ${game.barSeal ? check(barOk, "bar", game.barSeal) : ""}
-      ${trapList.length ? `
-        <h3>The traps</h3>
-        <ul class="trap-list">${trapList.map((t) => `<li>${icon("bomb")}${escapeHtml(t.name)}</li>`).join("")}</ul>
-        ${check(trapsOk, "traps", game.traps)}` : ""}`;
+      ${game.barSeal ? check(barOk, "bar", game.barSeal) : ""}`;
 
+    revealedBar = bar?.bar ?? null;
+    drawBars(visibleBars(), live());
     const pts = [];
     if (bar?.bar) {
       L.marker([bar.bar.lat, bar.bar.lng], { icon: pinIcon("bar", "Santa's bar"), zIndexOffset: 1000 })
         .bindTooltip(escapeHtml(bar.name || "Santa's bar"), { permanent: true, className: "pin-tip" })
         .addTo(revealLayer);
       pts.push([bar.bar.lat, bar.bar.lng]);
-    }
-    for (const t of trapList) {
-      if (t.lat == null) continue;
-      L.marker([t.lat, t.lng], { icon: pinIcon("trap", "Trap") }).bindTooltip(escapeHtml(t.name)).addTo(revealLayer);
-      pts.push([t.lat, t.lng]);
     }
     if (pts.length) fit(L.latLngBounds(pts).pad(0.2), 17);
   }
