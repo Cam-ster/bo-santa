@@ -1,13 +1,19 @@
 import {
-  $, escapeHtml, fmtCountdown, fmtTime, fmtAgo, toast, showSetupNotice, setKeepAwake, TEAM_COLOURS,
+  $, escapeHtml, fmtCountdown, fmtTime, fmtAgo, plural, toast, ask, showSetupNotice, setKeepAwake, drawIcons, icon,
+  TEAM_COLOURS,
 } from "./ui.js";
 import { isConfigured, connect, now, asList, ref, onValue, get, set, update } from "./firebase.js";
-import { makeMap, drawCircles, circleBounds, emojiIcon } from "./map.js";
-import { generateSchedule, radiiFor } from "./geo.js";
-import { DEFAULTS } from "./config.js";
+import { makeMap, drawCircles, drawBars, circleBounds, pinIcon, trackOverlay, COLOURS } from "./map.js";
+import { generateSchedule, radiiFor, distance } from "./geo.js";
+import { seal, sealCode } from "./seal.js";
+import { loadBars } from "./bars.js";
+import { DEFAULTS, TRAP_COUNT } from "./config.js";
 
 const L = window.L;
 const STALE = 15 * 60 * 1000; // a team location older than this is drawn faded
+const SETTINGS = ["firstCircle", "intervalMins", "startRadius", "shrinkPercent", "minRadius"];
+
+drawIcons();
 
 if (!isConfigured()) {
   showSetupNotice();
@@ -21,12 +27,12 @@ if (!isConfigured()) {
 
 async function main() {
   const map = makeMap("map");
-  const { db, uid } = await connect();
+  const [{ db, uid }, bars] = await Promise.all([connect(), loadBars()]);
 
   const isAdmin = () => get(ref(db, "secret")).then(() => true, () => false);
   if (!(await isAdmin())) await askForPin(db, uid, isAdmin);
   $("#panel").classList.remove("hidden");
-  run(map, db);
+  run(map, db, bars);
 }
 
 function askForPin(db, uid, isAdmin) {
@@ -50,16 +56,19 @@ function askForPin(db, uid, isAdmin) {
         $("#pinModal").classList.add("hidden");
         resolve();
       } else {
-        $("#pinError").textContent = "Wrong PIN. Nice try, elf.";
+        $("#pinError").textContent = "That's not the PIN.";
       }
     });
   });
 }
 
-function run(map, db) {
+function run(map, db, bars) {
+  const barsLayer = L.layerGroup().addTo(map);
   const circlesLayer = L.layerGroup().addTo(map);
   const plannedLayer = L.layerGroup().addTo(map);
+  const trapLayer = L.layerGroup().addTo(map);
   const teamLayer = L.layerGroup().addTo(map);
+  const fit = trackOverlay(map, $("#panel"));
   let barMarker = null;
 
   let game = {};
@@ -71,10 +80,16 @@ function run(map, db) {
   let busy = false;
 
   const st = () => game.state || null;
+  const armed = () => Boolean(st());
+  const ended = () => Boolean(game.reveal);
   const round = () => st()?.round ?? -1;
   const teams = () => game.teams || {};
   const schedule = () => asList(secret.schedule);
   const published = () => asList(game.circles);
+  const live = () => published()[round()] ?? null;
+  const trapList = () => asList(secret.traps?.list);
+  const sealed = () => Boolean(secret.traps?.sealedAt);
+  const barById = (id) => bars.find((b) => b.id === id);
 
   onValue(ref(db, "game"), (s) => {
     game = s.val() || {};
@@ -97,14 +112,13 @@ function run(map, db) {
   // ---- Rendering ----
 
   function render() {
-    const armed = Boolean(st());
-    if (armed && secret.settings) fillSettings(secret.settings);
+    if (armed() && secret.settings) fillSettings(secret.settings);
 
     // Bar
     const bar = secret.bar;
     if (bar) {
       if (!barMarker) {
-        barMarker = L.marker([bar.lat, bar.lng], { icon: emojiIcon("🎅", 36), draggable: true, zIndexOffset: 1000 })
+        barMarker = L.marker([bar.lat, bar.lng], { icon: pinIcon("bar", "Your bar"), draggable: true, zIndexOffset: 1000 })
           .addTo(map)
           .on("dragend", () => {
             const p = barMarker.getLatLng();
@@ -112,74 +126,88 @@ function run(map, db) {
           });
       }
       barMarker.setLatLng([bar.lat, bar.lng]);
-      armed ? barMarker.dragging.disable() : barMarker.dragging.enable();
+      armed() ? barMarker.dragging.disable() : barMarker.dragging.enable();
     }
     if (document.activeElement !== $("#barName")) $("#barName").value = secret.barName || "";
+    $("#barName").disabled = armed();
     $("#barStatus").textContent = bar
-      ? armed
-        ? "Bar locked in. Reset the game to move it."
-        : "Bar set. Drag 🎅 to adjust."
-      : "Not set yet. Place it when you get to your bar.";
+      ? armed()
+        ? "Locked in. It was sealed when the game started."
+        : "Set. Drag the red pin to adjust, or tap a bar on the map."
+      : "Not set yet. Tap a bar on the map, use your GPS, or pick a spot.";
+    tickMark("#barTick", Boolean(bar));
+    tickMark("#circlesTick", armed());
 
-    // Settings
-    for (const id of ["firstCircle", "intervalMins", "startRadius", "shrinkPercent", "minRadius"]) {
-      $(`#${id}`).disabled = armed;
-    }
-    $("#previewBtn").disabled = armed || !bar;
-    $("#armBtn").disabled = armed || !bar;
-    $("#placeBar").disabled = armed;
-    $("#gpsBar").disabled = armed;
-    $("#nextBtn").disabled = !armed || round() >= (st()?.total ?? 0) - 1;
-    renderPreviewText();
+    // Settings and buttons
+    for (const id of SETTINGS) $(`#${id}`).disabled = armed();
+    $("#previewBtn").disabled = armed() || !bar;
+    $("#armBtn").disabled = armed() || !bar || ended();
+    $("#placeBar").disabled = armed();
+    $("#gpsBar").disabled = armed();
+    $("#endBtn").disabled = !armed() || ended();
+    $("#endBtn").lastChild.textContent = ended() ? `Ended at ${fmtTime(game.reveal.at)}` : "End game and reveal";
+    $("#resetNote").textContent = sealed() && !ended()
+      ? "Clears circles, the message and team locations, and unlocks your bar. Keeps teams. The traps stay sealed until a game ends."
+      : "Clears circles, the message and team locations. Keeps teams and your trap list.";
+    renderPlan();
 
     // Circles
-    const r = round();
-    drawCircles(circlesLayer, published(), r);
+    drawCircles(circlesLayer, published(), round());
     plannedLayer.clearLayers();
-    if (armed) {
-      const next = schedule()[r + 1];
-      if (next) {
-        L.circle([next.lat, next.lng], {
-          radius: next.r, color: "#7c3aed", weight: 2, dashArray: "4 8", fill: false, interactive: false,
-        }).addTo(plannedLayer).bindTooltip("Next circle (teams can't see this)");
-      }
-    } else if (preview && preview.key === settingsKey()) {
-      preview.schedule.forEach((c) =>
-        L.circle([c.lat, c.lng], {
-          radius: c.r, color: "#7c3aed", weight: 1.5, dashArray: "4 6", fill: false, interactive: false,
-        }).addTo(plannedLayer)
-      );
+    const dashed = (c, weight) =>
+      L.circle([c.lat, c.lng], { radius: c.r, color: COLOURS.planned, weight, dashArray: "4 7", fill: false, interactive: false });
+    if (armed() && !ended()) {
+      const next = schedule()[round() + 1];
+      if (next) dashed(next, 2.5).addTo(plannedLayer);
+    } else if (!armed() && preview && preview.key === settingsKey()) {
+      preview.schedule.forEach((c) => dashed(c, 2).addTo(plannedLayer));
     }
+    drawBars(barsLayer, bars, live(), barPopup);
+    renderTrapPins();
 
-    // Notes
     if (document.activeElement !== $("#notes")) $("#notes").value = secret.notes || "";
 
+    renderTraps();
     renderTeamsList();
     renderTeamMarkers();
     tick();
+  }
+
+  function tickMark(sel, done) {
+    $(sel).innerHTML = done ? icon("check") : "";
+    $(sel).classList.toggle("done", done);
   }
 
   function tick() {
     const s = st();
     const r = round();
     let status;
-    let big = "";
+    let big;
+    let words = false;
     let chip;
-    if (!s) {
-      status = secret.bar ? "Ready to arm" : "Set your bar first";
-      chip = "Not armed";
+    if (ended()) {
+      [status, big, words, chip] = [`Ended at ${fmtTime(game.reveal.at)}`, "Game over", true, "Game over"];
+    } else if (!s) {
+      status = "Not started";
+      big = secret.bar ? "Ready to start" : "Set your bar";
+      words = true;
+      chip = "Not started";
     } else if (r < 0) {
-      status = `Armed. First circle at ${fmtTime(s.nextAt)}`;
+      status = `First circle at ${fmtTime(s.nextAt)}`;
       big = fmtCountdown(s.nextAt - now());
       chip = `Starts in ${big}`;
+    } else if (s.nextAt) {
+      status = `Circle ${r + 1} of ${s.total} · next shrink in`;
+      big = fmtCountdown(s.nextAt - now());
+      chip = `${r + 1}/${s.total} · ${big}`;
     } else {
-      status = `Circle ${r + 1} of ${s.total} is live`;
-      big = s.nextAt ? `Next in ${fmtCountdown(s.nextAt - now())}` : "Final circle 🎯";
-      chip = `${r + 1}/${s.total} · ${s.nextAt ? fmtCountdown(s.nextAt - now()) : "final"}`;
+      [status, big, words, chip] = [`Circle ${s.total} of ${s.total}`, "Final circle", true, "Final circle"];
     }
     $("#gameStatus").textContent = status;
     $("#gameCountdown").textContent = big;
+    $("#gameCountdown").classList.toggle("words", words);
     $("#stateChip").textContent = chip;
+    $("#nextBtn").classList.toggle("hidden", !s || ended() || r >= s.total - 1);
     autoPublish();
   }
   setInterval(tick, 1000);
@@ -187,27 +215,29 @@ function run(map, db) {
 
   // ---- Bar ----
 
-  function setBar(lat, lng) {
-    if (st()) {
+  function setBar(lat, lng, name) {
+    if (armed()) {
       toast("Reset the game to move your bar");
       render();
       return;
     }
     preview = null;
-    set(ref(db, "secret/bar"), { lat, lng }).then(() => toast("🎅 Bar saved"));
+    const u = { "secret/bar": { lat, lng } };
+    if (name != null) u["secret/barName"] = name;
+    update(ref(db), u).then(() => toast(name ? `${name} is your bar` : "Bar saved"));
   }
 
-  $("#placeBar").addEventListener("click", () => {
-    placing = !placing;
-    $("#placeBar").textContent = placing ? "Tap your bar on the map…" : "📍 Tap map to place";
-    $("#placeBar").classList.toggle("primary", placing);
-  });
+  function setPlacing(on) {
+    placing = on;
+    $("#mapHint").classList.toggle("hidden", !on);
+    if (on) $("#panel").classList.add("collapsed");
+  }
+  $("#placeBar").addEventListener("click", () => setPlacing(true));
+  $("#cancelPlace").addEventListener("click", () => setPlacing(false));
 
   map.on("click", (e) => {
     if (!placing) return;
-    placing = false;
-    $("#placeBar").textContent = "📍 Tap map to place";
-    $("#placeBar").classList.remove("primary");
+    setPlacing(false);
     setBar(e.latlng.lat, e.latlng.lng);
   });
 
@@ -217,17 +247,44 @@ function run(map, db) {
     navigator.geolocation.getCurrentPosition(
       (p) => {
         setBar(p.coords.latitude, p.coords.longitude);
-        map.setView([p.coords.latitude, p.coords.longitude], 16);
-        if (p.coords.accuracy > 60) toast(`GPS is only accurate to ${Math.round(p.coords.accuracy)} m. Drag 🎅 if it's off.`, 6000);
+        map.setView([p.coords.latitude, p.coords.longitude], 17);
+        if (p.coords.accuracy > 60) toast(`GPS is only accurate to ${Math.round(p.coords.accuracy)} m. Drag the pin if it's off.`, 6000);
       },
-      () => toast("Couldn't get your location. Tap the map instead."),
+      () => toast("Couldn't get your location. Tap your bar on the map instead."),
       { enableHighAccuracy: true, timeout: 20000 }
     );
   });
 
   $("#barName").addEventListener("change", () => set(ref(db, "secret/barName"), $("#barName").value.trim()));
 
-  // ---- Settings and arming ----
+  // Tapping a bar on the map: make it your bar, or add it as a trap.
+  function barPopup(b) {
+    const inTraps = trapList().some((t) => t.id === b.id);
+    const canTrap = !sealed() && !inTraps && trapList().length < TRAP_COUNT;
+    const trapLabel = inTraps ? "Already a trap" : sealed() ? "Traps are sealed" : canTrap ? "Add as trap" : `${TRAP_COUNT} traps picked`;
+    return `<strong>${escapeHtml(b.name)}</strong>
+      <div class="pop-actions">
+        <button type="button" class="btn small" data-act="bar" data-id="${escapeHtml(b.id)}" ${armed() ? "disabled" : ""}>${icon("pin")}Our bar</button>
+        <button type="button" class="btn small" data-act="trap" data-id="${escapeHtml(b.id)}" ${canTrap ? "" : "disabled"}>${icon("bomb")}${trapLabel}</button>
+      </div>`;
+  }
+
+  // Leaflet stops clicks inside popups from bubbling, so listen in the capture phase.
+  document.addEventListener(
+    "click",
+    (e) => {
+      const btn = e.target.closest(".leaflet-popup [data-act]");
+      if (!btn) return;
+      const b = barById(btn.dataset.id);
+      if (!b) return;
+      map.closePopup();
+      if (btn.dataset.act === "bar") setBar(b.lat, b.lng, b.name);
+      if (btn.dataset.act === "trap") addTrap(b);
+    },
+    true
+  );
+
+  // ---- Settings and starting ----
 
   function fillSettings(s) {
     for (const [k, v] of Object.entries(s)) if ($(`#${k}`)) $(`#${k}`).value = v;
@@ -255,42 +312,62 @@ function run(map, db) {
     return d.getTime();
   }
 
-  function renderPreviewText() {
-    if (st()) {
-      $("#preview").textContent = `${st().total} circles, every ${Math.round(st().interval / 60000)} mins.`;
-      return;
-    }
-    try {
-      const s = readSettings();
-      const radii = radiiFor(geoOpts(s));
-      if (!(s.intervalMins >= 1)) throw new Error("Shrink interval must be at least 1 minute");
-      const last = firstCircleAt(s.firstCircle) + (radii.length - 1) * s.intervalMins * 60000;
-      $("#preview").textContent = `${radii.length} circles: ${radii.join(" → ")} m. Final circle out at ${fmtTime(last)}.`;
+  // The night's plan as rows: when each circle goes out and how big it is.
+  function renderPlan() {
+    const fmtM = (m) => `${m.toLocaleString("en-GB")} m`;
+    let rows;
+    const s = st();
+    if (s) {
+      const r = round();
+      rows = schedule().map((c, k) => ({
+        r: c.r,
+        at: published()[k]?.at ?? (s.nextAt ? s.nextAt + (k - r - 1) * s.interval : null),
+        cls: ended() || k < r ? "done" : k === r ? "now" : "",
+      }));
+      $("#preview").textContent = `${plural(s.total, "circle")}, every ${Math.round(s.interval / 60000)} mins.`;
       $("#preview").classList.remove("error");
-    } catch (err) {
-      $("#preview").textContent = err.message;
-      $("#preview").classList.add("error");
+    } else {
+      try {
+        const cfg = readSettings();
+        if (!(cfg.intervalMins >= 1)) throw new Error("Shrink every must be at least 1 minute");
+        const first = firstCircleAt(cfg.firstCircle);
+        rows = radiiFor(geoOpts(cfg)).map((r, k) => ({ r, at: first + k * cfg.intervalMins * 60000, cls: "" }));
+        $("#preview").textContent = secret.bar
+          ? "Tap Preview to see the circles on the map, and again to reroll them."
+          : "Set your bar to preview the circles.";
+        $("#preview").classList.remove("error");
+      } catch (err) {
+        rows = [];
+        $("#preview").textContent = err.message;
+        $("#preview").classList.add("error");
+      }
     }
+    const max = rows[0]?.r || 1;
+    $("#plan").innerHTML = rows
+      .map(
+        (row) => `<li class="${row.cls}"><span class="t">${row.at ? fmtTime(row.at) : "–"}</span>
+          <span class="track"><span style="width:${Math.max(4, (row.r / max) * 100)}%"></span></span>
+          <span class="r">${fmtM(row.r)}</span></li>`
+      )
+      .join("");
   }
 
-  for (const id of ["firstCircle", "intervalMins", "startRadius", "shrinkPercent", "minRadius"]) {
+  for (const id of SETTINGS) {
     $(`#${id}`).addEventListener("input", () => {
       preview = null;
       render();
     });
   }
 
-  function makeSchedule() {
-    const s = readSettings();
-    return generateSchedule(secret.bar, geoOpts(s));
-  }
+  const makeSchedule = () => generateSchedule(secret.bar, geoOpts(readSettings()));
 
   $("#previewBtn").addEventListener("click", () => {
     try {
       preview = { key: settingsKey(), schedule: makeSchedule() };
       render();
-      map.fitBounds(circleBounds(preview.schedule[0]), { padding: [20, 20] });
-      toast("Purple circles are a preview. Only you can see them. Reroll until you're happy.");
+      $("#panel").classList.add("collapsed");
+      fit(circleBounds(preview.schedule[0]));
+      toast("Dashed gold circles are a preview only you can see. Tap Preview again to reroll.", 5000);
     } catch (err) {
       toast(err.message);
     }
@@ -301,22 +378,34 @@ function run(map, db) {
     const s = readSettings();
     let sched;
     try {
+      if (!(s.intervalMins >= 1)) throw new Error("Shrink every must be at least 1 minute");
       sched = preview && preview.key === settingsKey() ? preview.schedule : makeSchedule();
-      if (!(s.intervalMins >= 1)) throw new Error("Shrink interval must be at least 1 minute");
     } catch (err) {
       return toast(err.message);
     }
     const firstAt = firstCircleAt(s.firstCircle);
     const when = firstAt <= now() ? "straight away" : `at ${fmtTime(firstAt)}`;
-    if (!confirm(`Arm the game? The first circle goes out ${when}, then shrinks every ${s.intervalMins} mins. Your bar is locked after this.`)) return;
-    await update(ref(db), {
-      "secret/schedule": sched,
-      "secret/settings": s,
-      "game/circles": null,
-      "game/state": { round: -1, total: sched.length, nextAt: firstAt, interval: s.intervalMins * 60000 },
+    const ok = await ask({
+      title: "Start the game?",
+      body: `The first circle goes out ${when}, then it shrinks every ${s.intervalMins} minutes. Your bar is sealed and can't be moved after this.`,
+      ok: "Start game",
     });
+    if (!ok) return;
+    const barSeal = await seal({ bar: secret.bar, name: secret.barName || "" });
+    try {
+      await update(ref(db), {
+        "secret/schedule": sched,
+        "secret/settings": s,
+        "secret/barSeal": barSeal.payload,
+        "game/circles": null,
+        "game/state": { round: -1, total: sched.length, nextAt: firstAt, interval: s.intervalMins * 60000 },
+        "game/barSeal": { hash: barSeal.hash, at: now() },
+      });
+    } catch (err) {
+      return toast(`Couldn't start: ${err.message}`, 6000);
+    }
     preview = null;
-    toast("🚀 Armed! Keep this page open on at least one of your phones.", 6000);
+    toast("Game on. Keep this page open on at least one of your phones.", 6000);
   });
 
   // ---- Publishing circles ----
@@ -335,10 +424,10 @@ function run(map, db) {
 
   function autoPublish() {
     const s = st();
-    if (!s || busy || !s.nextAt || s.round >= s.total - 1 || now() < s.nextAt) return;
+    if (!s || ended() || busy || !s.nextAt || s.round >= s.total - 1 || now() < s.nextAt) return;
     busy = true;
     publish(s.round + 1, s.nextAt, s.nextAt + s.interval)
-      .then(() => toast(`🎯 Circle ${s.round + 2} sent to the teams`))
+      .then(() => toast(`Circle ${s.round + 2} sent to the teams`))
       .catch((err) => toast(`Couldn't send circle: ${err.message}`))
       .finally(() => (busy = false));
   }
@@ -346,11 +435,16 @@ function run(map, db) {
   $("#nextBtn").addEventListener("click", async () => {
     const s = st();
     if (!s || s.round >= s.total - 1) return;
-    if (!confirm("Send the next circle now? The timer restarts from now.")) return;
+    const ok = await ask({
+      title: "Shrink now?",
+      body: `Circle ${s.round + 2} goes out to every team now, and the ${Math.round(s.interval / 60000)}-minute timer restarts.`,
+      ok: "Shrink now",
+    });
+    if (!ok) return;
     busy = true;
     try {
       await publish(s.round + 1, now(), now() + s.interval);
-      toast("🎯 Sent");
+      toast("Sent");
     } finally {
       busy = false;
     }
@@ -363,27 +457,177 @@ function run(map, db) {
 
   // ---- Message ----
 
-  $("#msgSend").addEventListener("click", async () => {
+  async function sendMessage() {
     const text = $("#msgText").value.trim();
     if (!text) return;
     await set(ref(db, "game/message"), { text, at: now() });
     $("#msgText").value = "";
-    toast("📣 Sent to all teams");
-  });
-  $("#msgClear").addEventListener("click", () => set(ref(db, "game/message"), null));
+    toast("Sent to every team");
+  }
+  $("#msgSend").addEventListener("click", sendMessage);
+  $("#msgText").addEventListener("keydown", (e) => e.key === "Enter" && sendMessage());
+  $("#msgClear").addEventListener("click", () => set(ref(db, "game/message"), null).then(() => toast("Message cleared")));
 
-  // ---- Reset ----
+  // ---- End and reset ----
+
+  $("#endBtn").addEventListener("click", async () => {
+    const ok = await ask({
+      title: "End the game?",
+      body: "Every team sees your bar and the traps straight away. Circles stop. You can't undo this, only reset.",
+      ok: "End and reveal",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await update(ref(db), {
+        "game/reveal": {
+          at: now(),
+          bar: secret.barSeal || JSON.stringify({ bar: secret.bar, name: secret.barName || "" }),
+          traps: secret.traps?.payload || null,
+        },
+        "game/state/nextAt": null,
+      });
+      toast("Game over. Everyone can see where you were.");
+    } catch (err) {
+      toast(`Couldn't end the game: ${err.message}`, 6000);
+    }
+  });
 
   $("#resetBtn").addEventListener("click", async () => {
-    if (!confirm("Reset the game? This clears circles, the schedule, the message and all team locations.")) return;
-    await update(ref(db), {
+    const ok = await ask({ title: "Reset the game?", body: $("#resetNote").textContent, ok: "Reset", danger: true });
+    if (!ok) return;
+    const u = {
       "game/state": null,
       "game/circles": null,
       "game/message": null,
+      "game/barSeal": null,
+      "game/reveal": null,
       "secret/schedule": null,
+      "secret/barSeal": null,
       locations: null,
+    };
+    // The rules only let sealed traps be unlocked once a game has ended.
+    if (ended()) Object.assign(u, { "game/traps": null, "secret/traps/sealedAt": null, "secret/traps/payload": null });
+    try {
+      await update(ref(db), u);
+      toast("Game reset");
+    } catch (err) {
+      toast(`Couldn't reset: ${err.message}`, 6000);
+    }
+  });
+
+  // ---- Traps ----
+
+  function renderTrapPins() {
+    trapLayer.clearLayers();
+    for (const t of trapList()) {
+      L.marker([t.lat, t.lng], { icon: pinIcon("trap", "Trap") })
+        .bindTooltip(escapeHtml(t.name), { className: "pin-tip", direction: "top", offset: [0, -30] })
+        .addTo(trapLayer);
+    }
+  }
+
+  function renderTraps() {
+    const list = trapList();
+    const locked = sealed();
+    const t = secret.traps;
+
+    $("#trapsBadge").innerHTML = locked ? icon("lock") : `${list.length}/${TRAP_COUNT}`;
+    $("#trapsIntro").classList.toggle("hidden", locked);
+    $("#trapsIntro").textContent = `Pick ${TRAP_COUNT} bars. Once you seal them, nobody can change them until the game ends, you included. Teams see a seal code now, and at the end their phones check the list against it.`;
+
+    $("#sealCard").classList.toggle("hidden", !locked);
+    if (locked) {
+      const code = sealCode(game.traps?.hash);
+      $("#sealCard").innerHTML = `${icon("lock")}<div><strong>Sealed at ${fmtTime(t.sealedAt)}</strong><span>${
+        ended()
+          ? "Revealed to every team. Reset the game to pick new traps."
+          : `Seal code ${escapeHtml(code)}. Unlocks when you end the game.`
+      }</span></div>`;
+    }
+
+    $("#slots").innerHTML = Array.from({ length: Math.max(TRAP_COUNT, list.length) }, (_, i) => {
+      const trap = list[i];
+      if (!trap) return `<li class="empty"><span class="slot-icon"></span><span class="grow">Empty</span></li>`;
+      const away = secret.bar ? `${Math.round(distance(trap, secret.bar)).toLocaleString("en-GB")} m from your bar` : "";
+      return `<li><span class="slot-icon">${icon("bomb")}</span>
+        <span class="grow"><strong>${escapeHtml(trap.name)}</strong>${away ? `<span class="note">${away}</span>` : ""}</span>
+        ${locked ? icon("lock", "muted-i") : `<button type="button" class="icon-btn plain" data-rm="${i}" aria-label="Remove ${escapeHtml(trap.name)}">${icon("x")}</button>`}</li>`;
+    }).join("");
+
+    $("#trapPicker").classList.toggle("hidden", locked);
+    const missing = TRAP_COUNT - list.length;
+    $("#sealBtn").disabled = missing !== 0;
+    $("#sealLabel").textContent = missing > 0 ? `Pick ${missing} more to seal` : `Seal ${TRAP_COUNT} traps`;
+    renderResults();
+  }
+
+  const norm = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, "");
+
+  function renderResults() {
+    const q = norm($("#trapQuery").value.trim());
+    const taken = new Set(trapList().map((t) => t.id));
+    const hits = q ? bars.filter((b) => !taken.has(b.id) && norm(b.name).includes(q)).slice(0, 6) : [];
+    $("#trapResults").innerHTML = q && !hits.length
+      ? `<li class="note">No bar called that. Try part of the name, or tap it on the map.</li>`
+      : hits.map((b) => `<li><button type="button" data-add="${escapeHtml(b.id)}">${icon("plus")}<span>${escapeHtml(b.name)}</span></button></li>`).join("");
+  }
+
+  async function addTrap(b) {
+    if (sealed()) return toast("The traps are sealed");
+    const list = trapList();
+    if (list.some((t) => t.id === b.id)) return toast(`${b.name} is already a trap`);
+    if (list.length >= TRAP_COUNT) return toast(`You've picked ${TRAP_COUNT}. Remove one first.`);
+    await set(ref(db, "secret/traps/list"), [...list, { id: b.id, name: b.name, lat: b.lat, lng: b.lng }]);
+    $("#trapQuery").value = "";
+    renderResults();
+    toast(`${b.name} added as a trap`);
+  }
+
+  $("#trapQuery").addEventListener("input", renderResults);
+  $("#trapResults").addEventListener("click", (e) => {
+    const id = e.target.closest("[data-add]")?.dataset.add;
+    if (id) addTrap(barById(id));
+  });
+  $("#slots").addEventListener("click", (e) => {
+    const i = e.target.closest("[data-rm]")?.dataset.rm;
+    if (i == null || sealed()) return;
+    const list = trapList();
+    list.splice(Number(i), 1);
+    set(ref(db, "secret/traps/list"), list);
+  });
+
+  $("#sealBtn").addEventListener("click", async () => {
+    const list = trapList();
+    if (list.length !== TRAP_COUNT || sealed()) return;
+    const ok = await ask({
+      title: `Seal these ${TRAP_COUNT} traps?`,
+      body: `${list.map((t) => t.name).join(", ")}. Nobody can change them until you end the game, not even you two.`,
+      ok: "Seal traps",
     });
-    toast("Game reset");
+    if (!ok) return;
+    const s = await seal({ traps: list.map(({ name, lat, lng }) => ({ name, lat, lng })) });
+    const at = now();
+    try {
+      await update(ref(db), {
+        "secret/traps/sealedAt": at,
+        "secret/traps/payload": s.payload,
+        "game/traps": { hash: s.hash, sealedAt: at, count: list.length },
+      });
+      toast(`Sealed. Seal code ${sealCode(s.hash)}`, 5000);
+    } catch (err) {
+      toast(`Couldn't seal: ${err.message}`, 6000);
+    }
+  });
+
+  let notesTimer = null;
+  $("#notes").addEventListener("input", () => {
+    $("#notesStatus").textContent = "Saving…";
+    clearTimeout(notesTimer);
+    notesTimer = setTimeout(async () => {
+      await set(ref(db, "secret/notes"), $("#notes").value);
+      $("#notesStatus").textContent = "Saved. Only you two can see this.";
+    }, 600);
   });
 
   // ---- Teams ----
@@ -396,24 +640,26 @@ function run(map, db) {
 
   function renderTeamsList() {
     const entries = Object.entries(teams());
+    $("#teamsBadge").textContent = entries.length || "";
     $("#teamsList").innerHTML = entries.length
       ? entries
           .map(([id, t]) => {
             const seen = teamSeen(id);
             const phones = Object.keys(locs[id] || {}).length;
-            const info = seen ? `${phones} phone${phones === 1 ? "" : "s"} · seen ${fmtAgo(now() - seen)}` : "Not seen yet";
+            const stale = seen && now() - seen > STALE;
+            const info = seen ? `${plural(phones, "phone")} · seen ${fmtAgo(now() - seen)}` : "Not seen yet";
             return `<li>
               <span class="dot" style="background:${escapeHtml(t.colour)}"></span>
-              <span class="grow"><strong>${escapeHtml(t.name)}</strong><br><span class="small">${info}</span></span>
-              <button type="button" class="btn ghost" data-find="${escapeHtml(id)}" ${seen ? "" : "disabled"}>🔍</button>
-              <button type="button" class="btn ghost" data-remove="${escapeHtml(id)}">✕</button>
+              <span class="grow"><strong>${escapeHtml(t.name)}</strong><span class="note ${stale ? "warn" : ""}">${info}</span></span>
+              <button type="button" class="icon-btn plain" data-find="${escapeHtml(id)}" ${seen ? "" : "disabled"} aria-label="Show ${escapeHtml(t.name)} on the map">${icon("locate")}</button>
+              <button type="button" class="icon-btn plain" data-remove="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(t.name)}">${icon("x")}</button>
             </li>`;
           })
           .join("")
-      : `<li class="small">No teams yet. Add them after the draw.</li>`;
+      : `<li class="empty-state">No teams yet. Add them after the draw, then share the link below in the group chat.</li>`;
   }
 
-  $("#addTeam").addEventListener("click", async () => {
+  async function addTeam() {
     const name = $("#newTeam").value.trim();
     if (!name) return;
     $("#newTeam").value = "";
@@ -421,25 +667,27 @@ function run(map, db) {
     const colour = TEAM_COLOURS.find((c) => !used.includes(c)) ?? TEAM_COLOURS[used.length % TEAM_COLOURS.length];
     const id = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     await set(ref(db, `game/teams/${id}`), { name, colour });
-  });
-  $("#newTeam").addEventListener("keydown", (e) => e.key === "Enter" && $("#addTeam").click());
+  }
+  $("#addTeam").addEventListener("click", addTeam);
+  $("#newTeam").addEventListener("keydown", (e) => e.key === "Enter" && addTeam());
 
   $("#teamsList").addEventListener("click", async (e) => {
     const find = e.target.closest("[data-find]")?.dataset.find;
     const remove = e.target.closest("[data-remove]")?.dataset.remove;
     if (find) {
       const pts = Object.values(locs[find] || {}).map((l) => [l.lat, l.lng]);
-      if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.5), { maxZoom: 17 });
       $("#panel").classList.add("collapsed");
+      if (pts.length) fit(L.latLngBounds(pts).pad(0.5), 17);
     }
-    if (remove && confirm(`Remove ${teams()[remove]?.name}?`)) {
-      await update(ref(db), { [`game/teams/${remove}`]: null, [`locations/${remove}`]: null });
+    if (remove) {
+      const ok = await ask({ title: `Remove ${teams()[remove]?.name}?`, body: "Their phones stop sharing and they'll need to pick a team again.", ok: "Remove", danger: true });
+      if (ok) await update(ref(db), { [`game/teams/${remove}`]: null, [`locations/${remove}`]: null });
     }
   });
 
   const teamUrl = new URL("./", location.href).href;
   $("#teamLink").href = teamUrl;
-  $("#teamLink").textContent = teamUrl;
+  $("#teamLink").textContent = teamUrl.replace(/^https?:\/\//, "");
   $("#copyLink").addEventListener("click", () =>
     navigator.clipboard.writeText(teamUrl).then(() => toast("Link copied"), () => toast("Couldn't copy"))
   );
@@ -451,15 +699,15 @@ function run(map, db) {
       if (!t) continue;
       for (const l of Object.values(phones)) {
         const age = now() - (l.ts || 0);
-        const label = `${escapeHtml(t.name)}${l.who ? ` · ${escapeHtml(l.who)}` : ""}<br><small>${fmtAgo(age)}</small>`;
+        const label = `${escapeHtml(t.name)}${l.who ? ` · ${escapeHtml(l.who)}` : ""}<small>${fmtAgo(age)}</small>`;
         L.circleMarker([l.lat, l.lng], {
           radius: 9,
           color: "#fff",
-          weight: 2,
+          weight: 2.5,
           fillColor: t.colour,
-          fillOpacity: age > STALE ? 0.35 : 0.95,
+          fillOpacity: age > STALE ? 0.35 : 1,
         })
-          .bindTooltip(label, { permanent: true, direction: "top", offset: [0, -8], className: `team-tip${age > STALE ? " stale" : ""}` })
+          .bindTooltip(label, { permanent: true, direction: "top", offset: [0, -9], className: `team-tip${age > STALE ? " stale" : ""}` })
           .addTo(teamLayer);
       }
     }
@@ -469,23 +717,11 @@ function run(map, db) {
     const pts = [];
     for (const phones of Object.values(locs)) for (const l of Object.values(phones)) pts.push([l.lat, l.lng]);
     if (secret.bar) pts.push([secret.bar.lat, secret.bar.lng]);
-    const c = published()[round()];
+    const c = live();
     let bounds = pts.length ? L.latLngBounds(pts) : null;
     if (c) bounds = bounds ? bounds.extend(circleBounds(c)) : circleBounds(c);
-    if (bounds) map.fitBounds(bounds.pad(0.1));
     $("#panel").classList.add("collapsed");
-  });
-
-  // ---- Notes (booby traps) ----
-
-  let notesTimer = null;
-  $("#notes").addEventListener("input", () => {
-    $("#notesStatus").textContent = "Saving…";
-    clearTimeout(notesTimer);
-    notesTimer = setTimeout(async () => {
-      await set(ref(db, "secret/notes"), $("#notes").value);
-      $("#notesStatus").textContent = "Saved. Only Santa and Rudolph can see this.";
-    }, 600);
+    if (bounds) fit(bounds.pad(0.1));
   });
 
   // ---- Panel ----

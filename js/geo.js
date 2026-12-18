@@ -31,6 +31,13 @@ export function distance(a, b) {
   return 2 * EARTH_RADIUS * Math.asin(Math.sqrt(h));
 }
 
+export const isInside = (p, circle) => distance(p, circle) <= circle.r;
+
+// The places that sit inside a circle. With no circle, none do.
+export function placesInside(places, circle) {
+  return circle ? places.filter((p) => isInside(p, circle)) : [];
+}
+
 // The list of radii, largest first. Stops at minRadius, and skips a final step that would barely shrink.
 export function radiiFor({ startRadius, factor, minRadius }) {
   if (!(startRadius > 0)) throw new Error("Start radius must be above zero");

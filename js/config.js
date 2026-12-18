@@ -22,3 +22,6 @@ export const DEFAULTS = {
   intervalMins: 30,
   firstCircle: "20:00",
 };
+
+// How many booby-trap bars Santa seals before the game.
+export const TRAP_COUNT = 5;

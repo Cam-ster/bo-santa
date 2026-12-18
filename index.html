@@ -3,43 +3,63 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#165b33">
+  <meta name="theme-color" content="#123524">
   <title>Où est le Stulét?</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎅</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 42'><path d='M16 41s13-12.6 13-24A13 13 0 0 0 3 17c0 11.4 13 24 13 24z' fill='%23c62f2a'/><circle cx='16' cy='17' r='5' fill='white'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="css/style.css">
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 </head>
 <body class="team">
-  <div id="map"></div>
-
-  <header class="topbar">
-    <div class="title" id="title">Où est le Stulét?</div>
-    <button class="chip" id="teamBtn" type="button">Pick team</button>
+  <header class="appbar">
+    <h1 id="title">Où est le Stulét?</h1>
+    <button class="team-chip" id="teamBtn" type="button">Pick team</button>
   </header>
 
-  <div class="banner hidden" id="msg"></div>
+  <div id="map"></div>
 
-  <section class="card">
-    <div class="row">
+  <div class="banner hidden" id="msg" role="status">
+    <i data-icon="megaphone"></i>
+    <div><span class="banner-from" id="msgFrom">From Santa</span><span id="msgText"></span></div>
+  </div>
+
+  <section class="card" id="card" aria-live="polite">
+    <div class="card-top">
       <div>
-        <div class="label" id="roundLabel">Connecting…</div>
-        <div class="big" id="countdown">&nbsp;</div>
+        <p class="kicker" id="roundLabel">Connecting…</p>
+        <p class="count" id="countdown">&nbsp;</p>
+        <p class="sub" id="countSub"></p>
       </div>
-      <button class="btn" id="recentre" type="button">⭕ Show circle</button>
+      <ol class="pips" id="pips" aria-hidden="true"></ol>
     </div>
-    <div class="status" id="locStatus">📍 Location off</div>
+
+    <div class="reveal hidden" id="reveal"></div>
+
+    <div class="facts">
+      <span class="fact hidden" id="barsFact"><i data-icon="mug"></i><span id="barsText"></span></span>
+      <span class="fact hidden" id="trapsFact"><i data-icon="lock"></i><span id="trapsText"></span></span>
+    </div>
+
+    <div class="actions">
+      <button class="btn" id="showCircle" type="button"><i data-icon="target"></i>Circle</button>
+      <button class="btn" id="showMe" type="button"><i data-icon="locate"></i>Me</button>
+    </div>
+
+    <p class="loc" id="locStatus"><span class="led"></span><span id="locText">Location off</span></p>
   </section>
 
   <div class="modal hidden" id="joinModal">
-    <div class="sheet">
-      <h2>🎄 Which team are you?</h2>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="joinTitle">
+      <h2 id="joinTitle">Which team are you?</h2>
       <div class="team-list" id="teamList"></div>
-      <label class="field">Your name (optional)
+      <label class="field">Your name <span class="optional">optional</span>
         <input id="who" maxlength="40" autocomplete="given-name">
       </label>
       <button class="btn primary wide" id="joinBtn" type="button" disabled>Join and share location</button>
-      <p class="small">Santa and Rudolph see where your team is whenever you have this app open. Other teams can't.</p>
+      <p class="note">Santa and Rudolph see where your team is while you have this page open. Other teams can't.</p>
     </div>
   </div>
 
