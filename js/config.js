@@ -1,11 +1,11 @@
 // Paste your Firebase web app config here (Project settings > Your apps > Web app).
 // These values are not secret: access is controlled by database.rules.json.
 export const firebaseConfig = {
-  apiKey: "PASTE_ME",
-  authDomain: "PASTE_ME.firebaseapp.com",
-  databaseURL: "https://PASTE_ME-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "PASTE_ME",
-  appId: "PASTE_ME",
+  apiKey: "AIzaSyBW7OniGEPmqXNDBPE4Q7jBguu3pUHZbs0",
+  authDomain: "bo-santa.firebaseapp.com",
+  databaseURL: "https://bo-santa-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "bo-santa",
+  appId: "1:679890995384:web:58d97ece9fa2eaa38e0c4d",
 };
 
 export const GAME_TITLE = "Où est le Stulét?";
